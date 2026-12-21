@@ -1,12 +1,16 @@
 name: Run All (screeners + backtests)
 
 on:
+  # ONE run a day, Mon-Fri, at 3:05 PM IST.
+  # GitHub's timer often fires hours late, so it is "woken up" early and
+  # many times (11:43 AM onwards). The first wake-up waits until exactly
+  # 3:05 PM and runs; every later wake-up sees that and does nothing.
+  # Wake-ups after 3:05 (3:13, 3:43 PM) are a safety net: they run
+  # straight away only if today's run hasn't succeeded yet.
+  # Times below are UTC (IST = UTC + 5:30).
   schedule:
-    # Mon-Fri, UTC times (IST = UTC + 5:30).
-    # Minute 13 UTC (= :43 IST) on purpose: GitHub delays or drops runs set
-    # for :00 / :30, its busiest minutes. Actual run time is in cell A1.
-    - cron: '13 3-10 * * 1-5' #  hourly 8:43 AM - 3:43 PM IST  preview
-    - cron: '13 12 * * 1-5'   #  5:43 PM IST  EOD (must equal EOD_CRON in tt_top10_screener.py)
+    - cron: '13,43 6-9 * * 1-5'   # 11:43 AM, 12:13 ... 3:13 PM IST
+    - cron: '13 10 * * 1-5'       # 3:43 PM IST (last safety net)
   workflow_dispatch:
     inputs:
       run:
@@ -15,7 +19,7 @@ on:
         options: [all, top10, top50, backtests]
         default: all
       force_eod:
-        description: 'Top 10: real EOD mode (updates Portfolio/Holdings) instead of preview'
+        description: 'Top 10: update Portfolio/Holdings (only if the 3:05 PM run was missed)'
         type: boolean
         default: false
       only:
@@ -23,10 +27,9 @@ on:
         required: false
         default: ''
 
-# One run at a time; a new trigger waits for the current one to finish.
-concurrency:
-  group: run-all
-  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read                    # lets the gate see today's earlier runs
 
 env:
   TZ: Asia/Kolkata                 # Sheet timestamps in IST
@@ -37,8 +40,51 @@ env:
 # Jobs run one after another (not in parallel) to stay inside the
 # Google Sheets write quota. A failure in one does not stop the next.
 jobs:
+  # Scheduled runs only: decide whether this wake-up should do today's run,
+  # then wait until 3:05 PM IST.
+  gate:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TODAY_UTC=$(TZ=Asia/Kolkata date -d 'today 00:00' -u +%Y-%m-%dT%H:%M:%SZ)
+          RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/run-all.yml/runs?event=schedule&created=>=$TODAY_UTC&per_page=50" \
+                 --jq ".workflow_runs[] | select(.id < $GITHUB_RUN_ID) | \"\(.id) \(.status)\"")
+          GO=true
+          while read -r ID STATUS; do
+            [ -z "${ID:-}" ] && continue
+            if [ "$STATUS" != "completed" ]; then
+              echo "Earlier wake-up $ID is already handling today. Nothing to do."; GO=false; break
+            fi
+            TOP10=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ID/jobs" --jq '.jobs[] | select(.name=="tt_top10") | .conclusion')
+            if [ "$TOP10" = "success" ]; then
+              echo "Today's run already succeeded ($ID). Nothing to do."; GO=false; break
+            fi
+          done <<< "$RUNS"
+          echo "go=$GO" >> "$GITHUB_OUTPUT"
+          if [ "$GO" = true ]; then
+            TARGET=$(TZ=Asia/Kolkata date -d 'today 15:05' +%s)
+            WAIT=$(( TARGET - $(date +%s) ))
+            if [ "$WAIT" -gt 0 ]; then
+              echo "Waiting $((WAIT/60)) min until 3:05 PM IST..."; sleep "$WAIT"
+            else
+              echo "Past 3:05 PM and no successful run yet today - running now."
+            fi
+          fi
+
   tt_top10:
-    if: github.event_name == 'schedule' || inputs.run == 'all' || inputs.run == 'top10'
+    needs: gate
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'schedule' && needs.gate.outputs.go == 'true' ||
+       github.event_name == 'workflow_dispatch' && (inputs.run == 'all' || inputs.run == 'top10'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -50,7 +96,6 @@ jobs:
       - name: Trend Template - Top 10 screener
         env:
           FORCE_EOD: ${{ inputs.force_eod || false }}
-          SCHEDULE_CRON: ${{ github.event.schedule }}
         run: python tt_top10_screener.py
       - uses: actions/upload-artifact@v5
         if: always()
@@ -61,8 +106,11 @@ jobs:
           retention-days: 14
 
   tt_tm_top50:
-    needs: tt_top10
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.run == 'all' || inputs.run == 'top50') }}
+    needs: [gate, tt_top10]
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'schedule' && needs.gate.outputs.go == 'true' ||
+       github.event_name == 'workflow_dispatch' && (inputs.run == 'all' || inputs.run == 'top50'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -82,8 +130,11 @@ jobs:
           retention-days: 14
 
   tt_backtests:
-    needs: tt_tm_top50
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.run == 'all' || inputs.run == 'backtests') }}
+    needs: [gate, tt_tm_top50]
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'schedule' && needs.gate.outputs.go == 'true' ||
+       github.event_name == 'workflow_dispatch' && (inputs.run == 'all' || inputs.run == 'backtests'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

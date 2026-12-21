@@ -126,7 +126,6 @@ STCG_RATE = 0.20
 STCG_CESS = 0.04
 STCG_EFFECTIVE_RATE = STCG_RATE * (1 + STCG_CESS)
 
-EOD_CRON = "13 12 * * 1-5"   # must match run-all.yml
 HOLDINGS_WORKSHEET = TT_TOP10_HOLDINGS
 PORTFOLIO_WORKSHEET = TT_TOP10_PORTFOLIO
 CONFIG_WORKSHEET = TT_TOP10_CONFIG
@@ -179,11 +178,12 @@ def get_or_create_worksheet(sh, title, rows=100, cols=10):
 
 
 def get_run_mode():
+    """Daily 3:05 PM scheduled run = EOD (updates Portfolio/Holdings).
+    Manual runs = PREVIEW unless 'Force EOD' is ticked."""
     event = os.environ.get("GITHUB_EVENT_NAME", "manual")
     force_eod = os.environ.get("FORCE_EOD", "false").strip().lower() == "true"
     if event == "schedule":
-        triggering_cron = os.environ.get("SCHEDULE_CRON", "").strip()
-        return "EOD" if triggering_cron == EOD_CRON else "PREVIEW"
+        return "EOD"
     return "EOD" if force_eod else "PREVIEW"
 
 
@@ -227,7 +227,7 @@ def download_benchmark(run_mode):
                 if isinstance(close, pd.DataFrame):
                     close = close.iloc[:, 0]
                 close = normalize_series_index(close.dropna())
-                if run_mode == "PREVIEW":
+                if True:  # live price in every mode (daily run is at 3:05 PM, before close)
                     live = fetch_intraday_last_price([tkr])
                     close = append_preview_price(close, live.get(tkr))
                 return close
@@ -245,7 +245,14 @@ def fetch_intraday_last_price(tickers):
             try:
                 sdata = data if len(tickers) == 1 else data[tkr]
                 last_valid = sdata["Close"].dropna()
-                if not last_valid.empty:
+                if last_valid.empty:
+                    continue
+                # Only use it if the tick is from TODAY (IST). On market
+                # holidays yfinance returns the last trading day's bars, which
+                # would otherwise be added again as a fake "today" price.
+                ts = pd.Timestamp(last_valid.index[-1])
+                ts = ts.tz_convert("Asia/Kolkata") if ts.tzinfo else ts.tz_localize("UTC").tz_convert("Asia/Kolkata")
+                if ts.date() == pd.Timestamp.now(tz="Asia/Kolkata").date():
                     prices[tkr] = float(last_valid.iloc[-1])
             except Exception:
                 continue
@@ -321,7 +328,7 @@ def main():
             print(f"Batch download failed: {e}")
             continue
 
-        intraday_batch_prices = fetch_intraday_last_price(batch) if run_mode == "PREVIEW" else {}
+        intraday_batch_prices = fetch_intraday_last_price(batch)  # every mode: 3:05 PM run is pre-close
 
         for symbol in batch:
             try:
@@ -331,8 +338,7 @@ def main():
                 if close.empty or len(close) < LOOKBACK_DAYS + 2:
                     no_data.append(symbol.replace(".NS", ""))
                     continue
-                if run_mode == "PREVIEW":
-                    close = append_preview_price(close, intraday_batch_prices.get(symbol))
+                close = append_preview_price(close, intraday_batch_prices.get(symbol))
 
                 last_price = float(close.iloc[-1])
                 if last_price <= MIN_PRICE:

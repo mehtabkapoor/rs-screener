@@ -4,14 +4,13 @@ Finds the strongest NSE stocks by relative strength (RS) and writes the results 
 
 ## When it runs
 
-| Time (IST, Mon–Fri) | What happens |
-|---|---|
-| Every hour, 8:43 AM – 3:43 PM | **Preview**: live prices, nothing is bought or sold on the sheet |
-| 5:43 PM | **EOD (final)**: uses closing prices and updates Top10 Portfolio + Holdings |
+**Once a day, Mon–Fri, at 3:05 PM IST** (before the 3:30 close, so you can act on it the same day).
 
-- Each run does Top 10 → Top 50 → Backtests and takes about 7 minutes.
-- GitHub's timer is not exact: a run can start late (sometimes hours) on busy days. **Cell A1 of every tab shows when it actually ran.**
-- Run it yourself any time: GitHub → **Actions** → **Run All** → **Run workflow**. Tick *Force EOD* only if the 5:43 PM run never happened.
+- It uses live prices and updates everything: Top10 Screener, **Portfolio + Holdings**, both Top50 tabs and the Backtests. Takes about 7 minutes.
+- **Why it doesn't miss:** GitHub's timer often fires hours late. So GitHub is woken up early, every 30 minutes from 11:43 AM. The first wake-up waits until exactly 3:05 PM and runs; the rest see that and stop. Wake-ups at 3:13 and 3:43 PM are a backup that runs only if today's run hasn't succeeded.
+- **Cell A1 of every tab shows when it actually ran.**
+- Run it yourself any time: GitHub → **Actions** → **Run All** → **Run workflow**. That is a preview (Portfolio/Holdings untouched) unless you tick *Force EOD*, which you only need if the 3:05 PM run was missed.
+- Market holidays: it still runs, but no fake "today" price is added, so rankings stay the same as the last trading day.
 
 ## What each tab shows
 
@@ -42,5 +41,5 @@ Finds the strongest NSE stocks by relative strength (RS) and writes the results 
 ## Changing things
 
 - **Stock list:** edit the CSV in `universe/` (one `symbol` per line, no `.NS`). New IPOs join on their own after ~1 year of prices.
-- **Schedule:** edit the `cron` lines in `run-all.yml`. Times are UTC (IST − 5:30). If you change the EOD line, change `EOD_CRON` in `tt_top10_screener.py` to the same text.
+- **Run time:** change `today 15:05` in the `gate` job of `run-all.yml` (IST). Keep the wake-up `cron` lines a few hours before it.
 - **Secrets** (GitHub → Settings → Secrets): `SHEET_ID`, `GOOGLE_CREDENTIALS`.
