@@ -1,39 +1,46 @@
 # RS Screener
 
-RS (relative-strength) momentum screeners and backtests for NSE stocks. Results go to Google Sheets via GitHub Actions.
+Finds the strongest NSE stocks by relative strength (RS) and writes the results to Google Sheets. GitHub runs it automatically.
 
-## Naming rule
+## When it runs
 
-Every file and Sheet tab starts with the stock list it uses:
+| Time (IST, Mon–Fri) | What happens |
+|---|---|
+| Every hour, 8:43 AM – 3:43 PM | **Preview**: live prices, nothing is bought or sold on the sheet |
+| 5:43 PM | **EOD (final)**: uses closing prices and updates Top10 Portfolio + Holdings |
 
-| Prefix | Stock list | File |
-|---|---|---|
-| `tt_` / **Trend Template** | ~180 stocks | `universe/trend_template.csv` |
-| `tm_` / **Total Market** | ~940 stocks | `universe/total_market.csv` |
+- Each run does Top 10 → Top 50 → Backtests and takes about 7 minutes.
+- GitHub's timer is not exact: a run can start late (sometimes hours) on busy days. **Cell A1 of every tab shows when it actually ran.**
+- Run it yourself any time: GitHub → **Actions** → **Run All** → **Run workflow**. Tick *Force EOD* only if the 5:43 PM run never happened.
 
-## Files → Sheet tabs
+## What each tab shows
 
-| Code | Stock list | Sheet tabs |
-|---|---|---|
-| `tt_top10_screener.py` — live pure-RS Top 10 portfolio. 5 PM run = EOD (updates Portfolio/Holdings); other runs = preview | Trend Template | `Trend Template - Top10 Screener` · `- Top10 Portfolio` · `- Top10 Holdings` · `- Top10 Config` |
-| `tt_tm_top50_screener.py` — Top 100 ranking + per-stock RS/price charts | Trend Template **and** Total Market | `Trend Template - Top50` · `Total Market - Top50` |
-| `tt_backtests.py` — all backtests in one run (s1 RS Top10 + Price TT, s2 RS Top10, s4 RAM Momentum) | Trend Template | `Trend Template - Backtest RS Top10 + Price TT` · `- Backtest RS Top10` · `- Backtest RAM Momentum` · `- Backtest Comparison` |
-| `sheet_tabs.py` — all tab names in one place; renames old tabs automatically | | |
-| `archive/` — older standalone versions of s1/s2, superseded by `tt_backtests.py` | | |
+| Sheet tab | What it is |
+|---|---|
+| Trend Template - Top10 Screener | Today's Top 10 by RS (~180-stock list) |
+| Trend Template - Top10 Portfolio | What to buy / sell / hold. **Fill Executed / Execution Price / Qty here after you trade** |
+| Trend Template - Top10 Holdings | Your current positions (kept by the code — don’t edit) |
+| Trend Template - Top10 Config | Your capital. **Edit Total Capital here** |
+| Trend Template - Top50 | Top 50 + charts, ~180-stock list |
+| Total Market - Top50 | Top 50 + charts, ~940-stock list |
+| Trend Template - Backtest … | How each strategy would have done since the start date |
+| Trend Template - Backtest Comparison | All strategies side by side |
 
-## Workflow: **Run All** (`.github/workflows/run-all.yml`)
+## Files
 
-- **Auto:** Mon–Fri every hour, 9:00 AM – 5:00 PM IST. Runs Top 10 → Top 50 → Backtests, one after another. The 5 PM run is the Top 10 EOD.
-- **Manual:** Actions → Run All → Run workflow. Pick `all` / `top10` / `top50` / `backtests`; optional Force EOD and backtest subset.
-- Fresh install every run (no cache). Timestamps in IST.
-- Every output tab has `Last updated: YYYY-MM-DD HH:MM IST` in cell A1 (state tabs Top10 Holdings/Config keep their header in A1, since the code reads them back).
+| File | Does |
+|---|---|
+| `tt_top10_screener.py` | Top 10 portfolio |
+| `tt_tm_top50_screener.py` | Both Top 50 tabs |
+| `tt_backtests.py` | All backtests |
+| `sheet_tabs.py` | Tab names (one place) |
+| `universe/trend_template.csv` | ~180-stock list |
+| `universe/total_market.csv` | ~940-stock list |
+| `.github/workflows/run-all.yml` | The schedule |
+| `archive/` | Old versions, not used |
 
-## Editing stock lists
+## Changing things
 
-Edit `universe/*.csv` (one `symbol` column, NSE symbols without `.NS`). Each run logs a `No data / <1yr history, skipped` line. Mostly recent IPOs (need ~1 year of prices for the 12M RS) — they join automatically. Replace a symbol only if it was delisted or renamed.
-
-## Conventions
-
-- Code: `<list>_<what>.py`, snake_case. Sheet tabs: `<List> - <What>`, defined only in `sheet_tabs.py`.
-- Secrets: `SHEET_ID`, `GOOGLE_CREDENTIALS`.
-- CSV outputs from each run are downloadable as artifacts on the run page.
+- **Stock list:** edit the CSV in `universe/` (one `symbol` per line, no `.NS`). New IPOs join on their own after ~1 year of prices.
+- **Schedule:** edit the `cron` lines in `run-all.yml`. Times are UTC (IST − 5:30). If you change the EOD line, change `EOD_CRON` in `tt_top10_screener.py` to the same text.
+- **Secrets** (GitHub → Settings → Secrets): `SHEET_ID`, `GOOGLE_CREDENTIALS`.

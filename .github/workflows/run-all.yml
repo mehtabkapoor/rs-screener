@@ -2,9 +2,11 @@ name: Run All (screeners + backtests)
 
 on:
   schedule:
-    # Mon-Fri, UTC times (IST = UTC + 5:30)
-    - cron: '30 3-10 * * 1-5' #  every hour 9:00 AM - 4:00 PM IST  preview
-    - cron: '30 11 * * 1-5'   #  5:00 PM IST  EOD (must equal EOD_CRON in tt_top10_screener.py)
+    # Mon-Fri, UTC times (IST = UTC + 5:30).
+    # Minute 13 UTC (= :43 IST) on purpose: GitHub delays or drops runs set
+    # for :00 / :30, its busiest minutes. Actual run time is in cell A1.
+    - cron: '13 3-10 * * 1-5' #  hourly 8:43 AM - 3:43 PM IST  preview
+    - cron: '13 12 * * 1-5'   #  5:43 PM IST  EOD (must equal EOD_CRON in tt_top10_screener.py)
   workflow_dispatch:
     inputs:
       run:
