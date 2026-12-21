@@ -1270,7 +1270,8 @@ def write_to_sheet(
         + len(stock_series_list)
     )
     charts_zone_rows = (
-        total_charts * CHART_ROW_SPACING
+        1                                # row 1 = "Last updated" timestamp (A1)
+        + total_charts * CHART_ROW_SPACING
         + CHART_ZONE_BUFFER_ROWS
     )
 
@@ -1347,10 +1348,12 @@ def write_to_sheet(
     # stacked charts. All text/data content below is unchanged in
     # relative order -- it's simply pushed down by this many rows so
     # every chart can float above it as one grouped block.
-    for _ in range(charts_zone_rows):
+    # A1 = run timestamp; charts start on row 2 so they don't cover it.
+    add_row(left=[f"Last updated: {timestamp}"])
+    for _ in range(charts_zone_rows - 1):
         add_row()
 
-    next_chart_anchor_row = 0
+    next_chart_anchor_row = 1
 
     add_row(left=[
         f"RS TOP {TOP_N} SCREENER - {universe_label.upper()} | "

@@ -3,9 +3,7 @@ name: Run All (screeners + backtests)
 on:
   schedule:
     # Mon-Fri, UTC times (IST = UTC + 5:30)
-    - cron: '30 3 * * 1-5'    #  9:00 AM IST  preview
-    - cron: '30 6 * * 1-5'    # 12:00 PM IST  preview
-    - cron: '30 9 * * 1-5'    #  3:00 PM IST  preview
+    - cron: '30 3-10 * * 1-5' #  every hour 9:00 AM - 4:00 PM IST  preview
     - cron: '30 11 * * 1-5'   #  5:00 PM IST  EOD (must equal EOD_CRON in tt_top10_screener.py)
   workflow_dispatch:
     inputs:

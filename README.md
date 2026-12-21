@@ -23,9 +23,10 @@ Every file and Sheet tab starts with the stock list it uses:
 
 ## Workflow: **Run All** (`.github/workflows/run-all.yml`)
 
-- **Auto:** Mon–Fri at 9:00 AM, 12:00 PM, 3:00 PM, 5:00 PM IST. Runs Top 10 → Top 50 → Backtests, one after another. The 5 PM run is the Top 10 EOD.
+- **Auto:** Mon–Fri every hour, 9:00 AM – 5:00 PM IST. Runs Top 10 → Top 50 → Backtests, one after another. The 5 PM run is the Top 10 EOD.
 - **Manual:** Actions → Run All → Run workflow. Pick `all` / `top10` / `top50` / `backtests`; optional Force EOD and backtest subset.
 - Fresh install every run (no cache). Timestamps in IST.
+- Every output tab has `Last updated: YYYY-MM-DD HH:MM IST` in cell A1 (state tabs Top10 Holdings/Config keep their header in A1, since the code reads them back).
 
 ## Editing stock lists
 

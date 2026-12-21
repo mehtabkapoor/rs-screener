@@ -925,7 +925,7 @@ def write_strategy_sheet(sh, cfg, trade_df, equity_df, open_df, summary, end_str
     with_retry(ws.clear)
 
     ts = datetime.now().strftime("%Y-%m-%d %H:%M IST")
-    with_retry(ws.update, [[f"{cfg['label']} | run {ts} | NET of costs+STCG | "
+    with_retry(ws.update, [[f"Last updated: {ts} | {cfg['label']} | NET of costs+STCG | "
                             f"Capital: Rs.{STARTING_CAPITAL:,.0f} | "
                             f"Window: {BACKTEST_START} to {end_str}"]], "A1")
 
@@ -1094,8 +1094,8 @@ def main(only):
         if sh is not None:
             ws = get_or_create_ws(sh, COMPARISON_SHEET, rows=60, cols=len(comp[0]) + 1)
             with_retry(ws.clear)
-            with_retry(ws.update, [[f"STRATEGY COMPARISON | run "
-                                    f"{datetime.now():%Y-%m-%d %H:%M IST} | "
+            with_retry(ws.update, [[f"Last updated: "
+                                    f"{datetime.now():%Y-%m-%d %H:%M IST} | STRATEGY COMPARISON | "
                                     f"{BACKTEST_START} to {days[-1]:%Y-%m-%d}"]], "A1")
             with_retry(ws.update, comp, "A3")
         print("\n" + "=" * 70 + "\nCOMPARISON\n" + "=" * 70)
