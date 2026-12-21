@@ -4,13 +4,17 @@ Finds the strongest NSE stocks by relative strength (RS) and writes the results 
 
 ## When it runs
 
-**Once a day, Mon–Fri, at 3:05 PM IST** (before the 3:30 close, so you can act on it the same day).
+**Every weekday (Mon–Fri), IST:**
 
-- It uses live prices and updates everything: Top10 Screener, **Portfolio + Holdings**, both Top50 tabs and the Backtests. Takes about 7 minutes.
-- **Why it doesn't miss:** GitHub's timer often fires hours late. So GitHub is woken up early, every 30 minutes from 11:43 AM. The first wake-up waits until exactly 3:05 PM and runs; the rest see that and stop. Wake-ups at 3:13 and 3:43 PM are a backup that runs only if today's run hasn't succeeded.
+| 9:30 | 10:30 | 11:30 | 12:30 | 1:30 | 2:30 | **3:05** | 3:30 |
+|---|---|---|---|---|---|---|---|
+| preview | preview | preview | preview | preview | preview | **EOD: updates Portfolio + Holdings** | preview |
+
+- Every run updates all tabs with live prices (Top10 Screener, both Top50 tabs, Backtests) in about 7 minutes. Only the **3:05 PM** run changes Portfolio and Holdings, so your buy/sell list is ready before the 3:30 close.
 - **Cell A1 of every tab shows when it actually ran.**
-- Run it yourself any time: GitHub → **Actions** → **Run All** → **Run workflow**. That is a preview (Portfolio/Holdings untouched) unless you tick *Force EOD*, which you only need if the 3:05 PM run was missed.
-- Market holidays: it still runs, but no fake "today" price is added, so rankings stay the same as the last trading day.
+- **Why it doesn't miss:** GitHub's timer often fires hours late, so it is only used to *wake up* the day's run early in the morning (`daily.yml`). That one run stays alive all day and waits for each time itself. Wake-ups every 30 min are a backup: if the day's run died, a new one carries on from the next slot. A slot that already succeeded is never run twice. If the 3:05 PM run fails, the 3:43 PM backup redoes it.
+- Run it yourself any time: GitHub → **Actions** → **Run All** → **Run workflow** (a preview; tick *Force EOD* only if the 3:05 PM run was missed).
+- Market holidays: runs still happen, but no fake "today" price is added, so rankings stay as on the last trading day.
 
 ## What each tab shows
 
@@ -35,11 +39,12 @@ Finds the strongest NSE stocks by relative strength (RS) and writes the results 
 | `sheet_tabs.py` | Tab names (one place) |
 | `universe/trend_template.csv` | ~180-stock list |
 | `universe/total_market.csv` | ~940-stock list |
-| `.github/workflows/run-all.yml` | The schedule |
+| `.github/workflows/daily.yml` | The daily schedule (times live here) |
+| `.github/workflows/run-all.yml` | One full run; also the manual Run button |
 | `archive/` | Old versions, not used |
 
 ## Changing things
 
 - **Stock list:** edit the CSV in `universe/` (one `symbol` per line, no `.NS`). New IPOs join on their own after ~1 year of prices.
-- **Run time:** change `today 15:05` in the `gate` job of `run-all.yml` (IST). Keep the wake-up `cron` lines a few hours before it.
+- **Times:** edit the `slot:` values in `daily.yml` (IST). `eod: true` marks the run that updates Portfolio/Holdings.
 - **Secrets** (GitHub → Settings → Secrets): `SHEET_ID`, `GOOGLE_CREDENTIALS`.

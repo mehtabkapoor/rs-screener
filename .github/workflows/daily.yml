@@ -1,0 +1,106 @@
+name: Daily (9:30 AM - 3:30 PM IST, Mon-Fri)
+
+# WHAT: a full run at 9:30, 10:30, 11:30, 12:30, 1:30, 2:30, 3:05 and 3:30 IST.
+#       3:05 PM is the EOD run (updates Portfolio/Holdings); the rest are previews.
+#
+# WHY IT DOESN'T MISS: GitHub's timer often fires hours late, so we don't rely
+# on it for the slot times. It only needs to "wake up" this workflow once,
+# early in the morning. That one run then stays alive all day and waits for
+# each slot itself. Extra wake-ups every 30 min (5:43 AM - 3:43 PM) are a
+# safety net: if today's run is already alive they stop at once; if it died,
+# they start a new one that carries on from the next slot. A slot that already
+# succeeded today is never run twice.
+
+on:
+  schedule:
+    - cron: '13,43 0-9 * * 1-5'   # 5:43 AM ... 3:13 PM IST (UTC times)
+    - cron: '13 10 * * 1-5'       # 3:43 PM IST: last chance to redo a failed 3:05 EOD
+  workflow_dispatch: {}           # start today's day-run by hand if ever needed
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TODAY_UTC=$(TZ=Asia/Kolkata date -d 'today 00:00' -u +%Y-%m-%dT%H:%M:%SZ)
+          ALIVE=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily.yml/runs?created=>=$TODAY_UTC&per_page=50" \
+                    --jq "[.workflow_runs[] | select(.id < $GITHUB_RUN_ID and .status != \"completed\")] | length")
+          if [ "$ALIVE" != "0" ]; then
+            echo "Today's day-run is already alive. Nothing to do."; echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Starting/continuing today's slots."; echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  s0930:
+    name: slot 09:30
+    needs: [gate]
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
+    uses: ./.github/workflows/run-all.yml
+    with: { slot: '09:30', eod: false, tag: '0930' }
+    secrets: inherit
+
+  s1030:
+    name: slot 10:30
+    needs: [gate, s0930]
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
+    uses: ./.github/workflows/run-all.yml
+    with: { slot: '10:30', eod: false, tag: '1030' }
+    secrets: inherit
+
+  s1130:
+    name: slot 11:30
+    needs: [gate, s1030]
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
+    uses: ./.github/workflows/run-all.yml
+    with: { slot: '11:30', eod: false, tag: '1130' }
+    secrets: inherit
+
+  s1230:
+    name: slot 12:30
+    needs: [gate, s1130]
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
+    uses: ./.github/workflows/run-all.yml
+    with: { slot: '12:30', eod: false, tag: '1230' }
+    secrets: inherit
+
+  s1330:
+    name: slot 13:30
+    needs: [gate, s1230]
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
+    uses: ./.github/workflows/run-all.yml
+    with: { slot: '13:30', eod: false, tag: '1330' }
+    secrets: inherit
+
+  s1430:
+    name: slot 14:30
+    needs: [gate, s1330]
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
+    uses: ./.github/workflows/run-all.yml
+    with: { slot: '14:30', eod: false, tag: '1430' }
+    secrets: inherit
+
+  s1505:
+    name: slot 15:05
+    needs: [gate, s1430]
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
+    uses: ./.github/workflows/run-all.yml
+    with: { slot: '15:05', eod: true, tag: '1505' }
+    secrets: inherit
+
+  s1530:
+    name: slot 15:30
+    needs: [gate, s1505]
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
+    uses: ./.github/workflows/run-all.yml
+    with: { slot: '15:30', eod: false, tag: '1530' }
+    secrets: inherit

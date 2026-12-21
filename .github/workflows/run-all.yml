@@ -1,16 +1,13 @@
 name: Run All (screeners + backtests)
 
+# One full run: Top 10 -> Top 50 -> Backtests (~7 min).
+#  - Manual:  Actions -> Run All -> Run workflow.
+#  - Daily:   called by daily.yml once per time slot (slot = "HH:MM" IST).
+#             The 'wait' job sleeps until the slot time, and skips the slot
+#             if it already succeeded today or is more than 50 min late
+#             (the 3:05 PM EOD slot is never skipped for lateness).
+
 on:
-  # ONE run a day, Mon-Fri, at 3:05 PM IST.
-  # GitHub's timer often fires hours late, so it is "woken up" early and
-  # many times (11:43 AM onwards). The first wake-up waits until exactly
-  # 3:05 PM and runs; every later wake-up sees that and does nothing.
-  # Wake-ups after 3:05 (3:13, 3:43 PM) are a safety net: they run
-  # straight away only if today's run hasn't succeeded yet.
-  # Times below are UTC (IST = UTC + 5:30).
-  schedule:
-    - cron: '13,43 6-9 * * 1-5'   # 11:43 AM, 12:13 ... 3:13 PM IST
-    - cron: '13 10 * * 1-5'       # 3:43 PM IST (last safety net)
   workflow_dispatch:
     inputs:
       run:
@@ -26,10 +23,21 @@ on:
         description: 'Backtests: optional subset, e.g. "s1 s4" (blank = all)'
         required: false
         default: ''
+  workflow_call:
+    inputs:
+      slot:
+        type: string
+        required: true
+      eod:
+        type: boolean
+        default: false
+      tag:
+        type: string
+        default: ''
 
 permissions:
   contents: read
-  actions: read                    # lets the gate see today's earlier runs
+  actions: read
 
 env:
   TZ: Asia/Kolkata                 # Sheet timestamps in IST
@@ -37,56 +45,52 @@ env:
   SHEET_ID: ${{ secrets.SHEET_ID }}
   GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
 
-# Jobs run one after another (not in parallel) to stay inside the
-# Google Sheets write quota. A failure in one does not stop the next.
 jobs:
-  # Scheduled runs only: decide whether this wake-up should do today's run,
-  # then wait until 3:05 PM IST.
-  gate:
-    if: github.event_name == 'schedule'
+  wait:
+    if: ${{ inputs.slot != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 360
     outputs:
-      go: ${{ steps.check.outputs.go }}
+      go: ${{ steps.w.outputs.go }}
     steps:
-      - id: check
+      - id: w
         env:
           GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ inputs.slot }}
+          EOD: ${{ inputs.eod }}
         run: |
           set -euo pipefail
-          TODAY_UTC=$(TZ=Asia/Kolkata date -d 'today 00:00' -u +%Y-%m-%dT%H:%M:%SZ)
-          RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/run-all.yml/runs?event=schedule&created=>=$TODAY_UTC&per_page=50" \
-                 --jq ".workflow_runs[] | select(.id < $GITHUB_RUN_ID) | \"\(.id) \(.status)\"")
-          GO=true
-          while read -r ID STATUS; do
-            [ -z "${ID:-}" ] && continue
-            if [ "$STATUS" != "completed" ]; then
-              echo "Earlier wake-up $ID is already handling today. Nothing to do."; GO=false; break
+          TODAY_UTC=$(date -d 'today 00:00' -u +%Y-%m-%dT%H:%M:%SZ)
+          # Already done today (by an earlier daily run)? -> skip
+          for ID in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily.yml/runs?created=>=$TODAY_UTC&per_page=50" \
+                        --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id"); do
+            DONE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ID/jobs?per_page=100" \
+                     --jq "[.jobs[] | select(.name==\"slot $SLOT / tt_top10\" and .conclusion==\"success\")] | length")
+            if [ "$DONE" != "0" ]; then
+              echo "Slot $SLOT already done today (run $ID). Skipping."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
             fi
-            TOP10=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ID/jobs" --jq '.jobs[] | select(.name=="tt_top10") | .conclusion')
-            if [ "$TOP10" = "success" ]; then
-              echo "Today's run already succeeded ($ID). Nothing to do."; GO=false; break
-            fi
-          done <<< "$RUNS"
-          echo "go=$GO" >> "$GITHUB_OUTPUT"
-          if [ "$GO" = true ]; then
-            TARGET=$(TZ=Asia/Kolkata date -d 'today 15:05' +%s)
-            WAIT=$(( TARGET - $(date +%s) ))
-            if [ "$WAIT" -gt 0 ]; then
-              echo "Waiting $((WAIT/60)) min until 3:05 PM IST..."; sleep "$WAIT"
-            else
-              echo "Past 3:05 PM and no successful run yet today - running now."
-            fi
+          done
+          TARGET=$(date -d "today $SLOT" +%s)
+          NOW=$(date +%s)
+          if [ "$NOW" -lt "$TARGET" ]; then
+            echo "Waiting $(( (TARGET-NOW)/60 )) min until $SLOT IST..."; sleep $(( TARGET-NOW ))
+          elif [ "$EOD" != "true" ] && [ $(( NOW-TARGET )) -gt 3000 ]; then
+            echo "Slot $SLOT is over 50 min old; next slot will cover it. Skipping."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          else
+            echo "Slot $SLOT is late by $(( (NOW-TARGET)/60 )) min - running now."
           fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
 
   tt_top10:
-    needs: gate
+    needs: wait
     if: >-
-      !cancelled() &&
-      (github.event_name == 'schedule' && needs.gate.outputs.go == 'true' ||
-       github.event_name == 'workflow_dispatch' && (inputs.run == 'all' || inputs.run == 'top10'))
+      !cancelled() && (
+        (inputs.slot != '' && needs.wait.outputs.go == 'true') ||
+        (inputs.slot == '' && (inputs.run == 'all' || inputs.run == 'top10')))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -95,22 +99,27 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Trend Template - Top 10 screener
         env:
-          FORCE_EOD: ${{ inputs.force_eod || false }}
-        run: python tt_top10_screener.py
+          FORCE_EOD: ${{ inputs.eod || inputs.force_eod || false }}
+        run: |
+          # Preview runs retry up to 3 times (data feed hiccups).
+          # EOD runs once: if it fails, the 3:43 PM backup run redoes it.
+          if [ "$FORCE_EOD" = "true" ]; then python tt_top10_screener.py; exit $?; fi
+          for i in 1 2 3; do python tt_top10_screener.py && exit 0; echo "Attempt $i failed, retrying in 60s"; sleep 60; done
+          exit 1
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: tt-top10-output
+          name: tt-top10-output-${{ inputs.tag || 'manual' }}
           path: '*.csv'
           if-no-files-found: ignore
           retention-days: 14
 
   tt_tm_top50:
-    needs: [gate, tt_top10]
+    needs: [wait, tt_top10]
     if: >-
-      !cancelled() &&
-      (github.event_name == 'schedule' && needs.gate.outputs.go == 'true' ||
-       github.event_name == 'workflow_dispatch' && (inputs.run == 'all' || inputs.run == 'top50'))
+      !cancelled() && (
+        (inputs.slot != '' && needs.wait.outputs.go == 'true') ||
+        (inputs.slot == '' && (inputs.run == 'all' || inputs.run == 'top50')))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -120,21 +129,23 @@ jobs:
           python-version: '3.11'
       - run: pip install -r requirements.txt
       - name: Trend Template + Total Market - Top 50 screener
-        run: python tt_tm_top50_screener.py
+        run: |
+          for i in 1 2; do python tt_tm_top50_screener.py && exit 0; echo "Attempt $i failed, retrying in 60s"; sleep 60; done
+          exit 1
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: tt-tm-top50-output
+          name: tt-tm-top50-output-${{ inputs.tag || 'manual' }}
           path: '*.csv'
           if-no-files-found: ignore
           retention-days: 14
 
   tt_backtests:
-    needs: [gate, tt_tm_top50]
+    needs: [wait, tt_tm_top50]
     if: >-
-      !cancelled() &&
-      (github.event_name == 'schedule' && needs.gate.outputs.go == 'true' ||
-       github.event_name == 'workflow_dispatch' && (inputs.run == 'all' || inputs.run == 'backtests'))
+      !cancelled() && (
+        (inputs.slot != '' && needs.wait.outputs.go == 'true') ||
+        (inputs.slot == '' && (inputs.run == 'all' || inputs.run == 'backtests')))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -155,7 +166,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: tt-backtests-output
+          name: tt-backtests-output-${{ inputs.tag || 'manual' }}
           path: |
             *.csv
             backtest_outputs/

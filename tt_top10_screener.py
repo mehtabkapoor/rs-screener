@@ -178,12 +178,10 @@ def get_or_create_worksheet(sh, title, rows=100, cols=10):
 
 
 def get_run_mode():
-    """Daily 3:05 PM scheduled run = EOD (updates Portfolio/Holdings).
-    Manual runs = PREVIEW unless 'Force EOD' is ticked."""
-    event = os.environ.get("GITHUB_EVENT_NAME", "manual")
+    """EOD (updates Portfolio/Holdings) only when FORCE_EOD=true: the daily
+    3:05 PM slot, or a manual run with 'Force EOD' ticked. Everything else
+    (hourly slots, plain manual runs) = PREVIEW."""
     force_eod = os.environ.get("FORCE_EOD", "false").strip().lower() == "true"
-    if event == "schedule":
-        return "EOD"
     return "EOD" if force_eod else "PREVIEW"
 
 
